@@ -1,0 +1,248 @@
+import os
+import sys
+import json
+import time
+import datetime
+from PIL import Image, ImageDraw, ImageFont
+from dotenv import load_dotenv
+
+# Load env variables
+load_dotenv()
+
+# Configurations
+USERNAME = os.getenv("INSTAGRAM_USERNAME", "ai_prabodha")
+PASSWORD = os.getenv("INSTAGRAM_PASSWORD", "AIprabodha@1234")
+SESSION_FILE = "session_instagram.json"
+IMAGE_PATH = "fable_ai_post.jpg"
+
+def log(msg):
+    timestamp = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    print(f"[{timestamp}] {msg}")
+
+def render_image():
+    log("Rendering post image using Pillow...")
+    width, height = 1080, 1080
+    image = Image.new("RGBA", (width, height), (0, 0, 0, 255))
+    draw = ImageDraw.Draw(image)
+
+    # 1. Background Cover Photo (Fable Matrix Grid)
+    bg_path = "fable_bg.jpg"
+    bg_loaded = False
+    
+    if os.path.exists(bg_path):
+        try:
+            bg = Image.open(bg_path).convert("RGBA")
+            # Center crop to 1080x780
+            bg_ratio = bg.width / bg.height
+            target_ratio = 1080 / 780
+            if bg_ratio > target_ratio:
+                new_width = int(780 * bg_ratio)
+                bg_resized = bg.resize((new_width, 780), Image.Resampling.LANCZOS)
+                x_offset = (new_width - 1080) // 2
+                bg_cropped = bg_resized.crop((x_offset, 0, x_offset + 1080, 780))
+            else:
+                new_height = int(1080 / bg_ratio)
+                bg_resized = bg.resize((1080, new_height), Image.Resampling.LANCZOS)
+                y_offset = (new_height - 780) // 2
+                bg_cropped = bg_resized.crop((0, y_offset, 1080, y_offset + 780))
+            image.paste(bg_cropped, (0, 0), bg_cropped)
+            bg_loaded = True
+        except Exception as e:
+            log(f"Error loading background photo: {e}")
+            
+    if not bg_loaded:
+        log("Using abstract tech background...")
+        # Fallback premium gradient background
+        for r in range(400, 0, -2):
+            alpha = int((1 - (r / 400)) * 70)
+            draw.ellipse([width - r, -r, width + r, r], fill=(124, 92, 255, alpha))
+        for r in range(400, 0, -2):
+            alpha = int((1 - (r / 400)) * 50)
+            draw.ellipse([-r, 780 - r, r, 780 + r], fill=(0, 224, 176, alpha))
+        grid_color = (255, 255, 255, 12)
+        for x in range(0, width, 60):
+            draw.line([(x, 0), (x, 780)], fill=grid_color, width=1)
+        for y in range(0, 780, 60):
+            draw.line([(0, y), (width, y)], fill=grid_color, width=1)
+
+    # Apply vignette overlay
+    vignette = Image.new("RGBA", (1080, 780))
+    v_draw = ImageDraw.Draw(vignette)
+    for y in range(780):
+        alpha = int((y / 780) ** 3 * 120)
+        v_draw.line([(0, y), (1080, y)], fill=(0, 0, 0, alpha))
+    image.paste(vignette, (0, 0), vignette)
+
+    # 2. Draw Circular Logo Badge (Star Icon)
+    logo_path = "fable_logo.png"
+    logo_loaded = False
+    
+    if os.path.exists(logo_path):
+        try:
+            logo = Image.open(logo_path).convert("RGBA")
+            badge_size = 110
+            logo.thumbnail((int(badge_size * 0.7), int(badge_size * 0.7)), Image.Resampling.LANCZOS)
+            
+            badge_canvas = Image.new("RGBA", (badge_size, badge_size), (0,0,0,0))
+            b_draw = ImageDraw.Draw(badge_canvas)
+            
+            # Draw white filled circle badge
+            b_draw.ellipse([0, 0, badge_size, badge_size], fill=(255, 255, 255, 255))
+            
+            # Center logo inside the badge
+            offset_x = (badge_size - logo.width) // 2
+            offset_y = (badge_size - logo.height) // 2
+            badge_canvas.paste(logo, (offset_x, offset_y), logo)
+            
+            # Draw white outline border
+            b_draw.ellipse([0, 0, badge_size, badge_size], outline=(255, 255, 255, 255), width=4)
+            
+            # Paste badge in bottom-right corner of image container
+            image.paste(badge_canvas, (width - badge_size - 30, 780 - badge_size - 30), badge_canvas)
+            logo_loaded = True
+        except Exception as e:
+            log(f"Error drawing logo: {e}")
+            
+    if not logo_loaded:
+        # Fallback premium tech AI symbol badge
+        badge_size = 110
+        badge_canvas = Image.new("RGBA", (badge_size, badge_size), (0,0,0,0))
+        b_draw = ImageDraw.Draw(badge_canvas)
+        b_draw.ellipse([0, 0, badge_size, badge_size], fill=(10, 10, 15, 255), outline=(0, 224, 176, 255), width=4)
+        try:
+            font_badge = ImageFont.truetype("arialbd.ttf", 36)
+        except:
+            font_badge = ImageFont.load_default()
+        b_draw.text((badge_size//2, badge_size//2), "AI", font=font_badge, fill=(0, 224, 176, 255), anchor="mm")
+        image.paste(badge_canvas, (width - badge_size - 30, 780 - badge_size - 30), badge_canvas)
+
+    # 3. Draw bottom black container
+    draw.rectangle([0, 784, 1080, 1080], fill=(0, 0, 0, 255))
+
+    # 4. Draw white divider line at y=780
+    draw.rectangle([0, 780, 1080, 784], fill=(255, 255, 255, 255))
+
+    # 5. Draw Brand Badge
+    try:
+        font_brand = ImageFont.truetype("arialbd.ttf", 14)
+    except:
+        font_brand = ImageFont.load_default()
+        
+    brand_text = "AI PRABODHA"
+    bbox_brand = draw.textbbox((0, 0), brand_text, font=font_brand)
+    brand_w = bbox_brand[2] - bbox_brand[0]
+    brand_h = bbox_brand[3] - bbox_brand[1]
+    
+    rect_padding_x = 18
+    rect_padding_y = 6
+    rect_x0 = (width - brand_w) // 2 - rect_padding_x
+    rect_y0 = 782 - (brand_h // 2) - rect_padding_y
+    rect_x1 = (width + brand_w) // 2 + rect_padding_x
+    rect_y1 = 782 + (brand_h // 2) + rect_padding_y
+    
+    draw.rounded_rectangle([rect_x0, rect_y0, rect_x1, rect_y1], radius=4, fill=(0,0,0,255), outline=(255,255,255,100), width=1)
+    draw.text(((width - brand_w)//2, rect_y0 + rect_padding_y - 2), brand_text, font=font_brand, fill=(255,255,255,255))
+
+    # 6. Draw Headline
+    headline = "FABLE 5 EXPORT CONTROLS LIFTED AS ACCESS RESTORES WORLDWIDE"
+    
+    font_size = 52
+    font_headline = None
+    lines = []
+    
+    while font_size > 22:
+        try:
+            font_headline = ImageFont.truetype("arialbd.ttf", font_size)
+        except:
+            font_headline = ImageFont.load_default()
+            break
+            
+        words = headline.split(' ')
+        lines = []
+        curr_line = []
+        for w in words:
+            curr_line.append(w)
+            test_line = " ".join(curr_line)
+            bbox = draw.textbbox((0, 0), test_line, font=font_headline)
+            if bbox[2] - bbox[0] > (1080 - 96):
+                curr_line.pop()
+                lines.append(" ".join(curr_line))
+                curr_line = [w]
+        if curr_line:
+            lines.append(" ".join(curr_line))
+            
+        if len(lines) <= 3:
+            break
+        font_size -= 2
+
+    # Calculate total text height and center vertically in bottom 296px box
+    line_h = font_size * 1.22
+    total_text_h = len(lines) * line_h
+    curr_y = 784 + (296 - total_text_h) // 2
+    
+    for line in lines:
+        bbox_l = draw.textbbox((0, 0), line, font=font_headline)
+        line_w = bbox_l[2] - bbox_l[0]
+        draw.text(((width - line_w) // 2, curr_y), line, font=font_headline, fill=(255, 255, 255, 255))
+        curr_y += line_h
+
+    final_image = image.convert("RGB")
+    final_image.save(IMAGE_PATH, "JPEG", quality=95)
+    log(f"Successfully rendered post image to {IMAGE_PATH}")
+
+def post_to_instagram():
+    caption = """🚨 FABLE 5 ACCESS RESTORED! Export controls on the highly anticipated AI model "Fable 5" have officially been lifted on June 30, resolving a brief regulatory crisis.
+
+Access is restoring worldwide. Reports indicate the restrictions were removed after government testing confirmed the model does not possess unique offensive capabilities compared to other open models.
+
+Are you planning to build with Fable 5? Tell us in the comments! 👇
+
+#Fable5 #AIModels #OpenSource #TechNews #Innovation #SVPCET"""
+
+    log("Initializing instagrapi client...")
+    from instagrapi import Client as InstaClient
+    cl = InstaClient()
+    cl.delay_range = [3, 8]
+    cl.set_user_agent("Instagram 219.0.0.12.117 Android (29/10; 480dpi; 1080x2170; OnePlus; HD1903; hotdogb; qcom; en_US; 340919424)")
+
+    session_loaded = False
+    if os.path.exists(SESSION_FILE):
+        try:
+            log("Loading cached session settings...")
+            cl.load_settings(SESSION_FILE)
+            session_loaded = True
+        except Exception as e:
+            log(f"Session load failed: {e}")
+
+    try:
+        if session_loaded:
+            log("Logging in via cached session...")
+            cl.login(USERNAME, PASSWORD)
+        else:
+            log("Performing fresh login...")
+            cl.login(USERNAME, PASSWORD)
+            cl.dump_settings(SESSION_FILE)
+            log("Fresh login success. Session saved.")
+    except Exception as e:
+        log(f"Login failed: {e}")
+        # Try to use SessionID directly
+        session_id = os.getenv("INSTAGRAM_SESSION_ID", "")
+        if session_id:
+            log("Attempting login via INSTAGRAM_SESSION_ID...")
+            cl.login_by_sessionid(session_id)
+            cl.dump_settings(SESSION_FILE)
+            log("SessionID login success!")
+        else:
+            log("ERROR: Could not log in.")
+            sys.exit(1)
+
+    log("Uploading post...")
+    media = cl.photo_upload(IMAGE_PATH, caption)
+    log(f"SUCCESS! Posted to Instagram! Media ID: {media.id}, Code: {media.code}")
+
+if __name__ == "__main__":
+    render_image()
+    if "--render-only" in sys.argv:
+        log("Render only. Skipping post.")
+    else:
+        post_to_instagram()
